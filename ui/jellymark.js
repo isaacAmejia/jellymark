@@ -35,7 +35,7 @@ SOFTWARE.
     if (window[MODULE]) return;
     window[MODULE] = true;
 
-    const VERSION = '3.3.0';
+    const VERSION = '3.4.0';
     const P = 'jws3';
     const OVERLAY_ID = `${P}-overlay`;
     const STYLE_ID = `${P}-style`;
@@ -46,6 +46,8 @@ SOFTWARE.
     const SUPPORTED_TYPES = ['Movie', 'Series', 'Season', 'Episode', 'Video', 'BoxSet', 'Playlist'];
     const EXPORT_TYPES = ['Movie', 'Series', 'Season', 'Episode'];
     const CACHE_TTL = 5 * 60 * 1000;
+    // Series Progress, Watch History and Statistics are calculated in the background and kept for 20 minutes.
+    const DATA_TTL = 20 * 60 * 1000;
     const CARD_REFRESH_MS = 30 * 1000;
     const PLAYLIST_CHUNK = 100;
 
@@ -550,9 +552,16 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
     function errorBox(text) { const d=document.createElement('div'); d.className='jws3-error'; d.textContent=`Could not load: ${text}`; return d; }
     function focusFirst(scope) { if (!state.open && scope.closest('#'+OVERLAY_ID)) return; const f=scope.querySelector('.jws3-tab[aria-pressed="true"]') || scope.querySelector('button:not([disabled]),[tabindex="0"]'); if(f instanceof HTMLElement) try{f.focus({preventScroll:true});}catch{} }
 
+    // One calculation at a time: a page opened while the background run is going waits for that run.
     async function loadProgress(force = false) {
         resetUserCachesIfNeeded();
-        if (!force && state.progress && Date.now()-state.progressAt<CACHE_TTL) return state.progress;
+        if (!force && state.progress && Date.now()-state.progressAt<DATA_TTL) return state.progress;
+        if (state.progressLoading) return state.progressLoading;
+        const run = fetchProgress();
+        state.progressLoading = run;
+        try { return await run; } finally { if (state.progressLoading === run) state.progressLoading = null; }
+    }
+    async function fetchProgress() {
         const user=uid();
         const [seriesData,episodeData]=await Promise.all([
             request('/Items',{params:{UserId:user,Recursive:true,IncludeItemTypes:'Series',Fields: '',EnableUserData:true,EnableTotalRecordCount:false,Limit:10000}}),
@@ -597,7 +606,13 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
 
     async function loadHistory(force=false){
         resetUserCachesIfNeeded();
-        if(!force&&state.history&&Date.now()-state.historyAt<CACHE_TTL)return state.history;
+        if(!force&&state.history&&Date.now()-state.historyAt<DATA_TTL)return state.history;
+        if(state.historyLoading)return state.historyLoading;
+        const run=fetchHistory();
+        state.historyLoading=run;
+        try{return await run;}finally{if(state.historyLoading===run)state.historyLoading=null;}
+    }
+    async function fetchHistory(){
         const user=uid();
         const params={UserId:user,Recursive:true,Fields:'ProviderIds,ParentId',EnableUserData:true,EnableTotalRecordCount:false,Limit:100000};
         const [data,seasons]=await Promise.all([
@@ -643,6 +658,10 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
         for(const [value,label] of [['overview','Overview'],['watchlist','Watchlist'],['progress','Progress']]){
             const b=button(label,()=>{state.statsView=value;renderStats(false)},'jws3-chip');
             b.setAttribute('aria-pressed',String(state.statsView===value));nav.appendChild(b);
+        }
+        {
+            const refresh=button('Refresh',()=>renderStats(true),'jws3-chip');
+            refresh.setAttribute('aria-label','Refresh statistics');nav.appendChild(refresh);
         }
         shell.appendChild(nav);
     }
@@ -920,7 +939,31 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
         e.preventDefault();
     }
 
-    function hookUserDataEvents(){const socket=window.ApiClient?.webSocket||window.ApiClient?._webSocket;if(!socket||typeof socket.addEventListener!=='function')return;if(state.playbackSocket===socket&&state.playbackHooked)return;if(state.playbackSocket&&state.playbackHandler&&typeof state.playbackSocket.removeEventListener==='function'){try{state.playbackSocket.removeEventListener('message',state.playbackHandler);}catch{}}const handler=event=>{try{const raw=event?.Data||event?.data;const data=typeof raw==='string'?JSON.parse(raw):raw;if(data?.MessageType==='UserDataChanged'){for(const ud of data.Data?.UserDataList||[]){if(ud.ItemId&&ud.Played&&ud.Likes)autoRemovePlayed(ud.ItemId);}}}catch{}};socket.addEventListener('message',handler);state.playbackSocket=socket;state.playbackHandler=handler;state.playbackHooked=true;}
+    /*
+     * Background preload: calculate Series Progress, then Watch History, so the
+     * pages (and Statistics, which is built from them) open instantly. Runs at
+     * startup, after 20 minutes, and after a library scan on the server; the
+     * Refresh buttons on the pages still recalculate on demand.
+     */
+    function dataStale(){const now=Date.now();return !state.progress||!state.history||now-state.progressAt>=DATA_TTL||now-state.historyAt>=DATA_TTL;}
+    function preloadPages(delay=0){
+        clearTimeout(state.preloadTimer);
+        state.preloadTimer=setTimeout(async()=>{
+            state.preloadTimer=0;
+            if(!uid())return;
+            // Wait while a video plays or the tab is hidden; the 30-second timer tries again.
+            if(document.hidden||location.hash.startsWith('#/video'))return;
+            try{await loadProgress(false);}catch(e){warn('Background Series Progress failed',e);}
+            try{await loadHistory(false);}catch(e){warn('Background Watch History failed',e);}
+        },delay);
+    }
+    function libraryChanged(){
+        // A library scan can change progress and history: mark the saved results old and recalculate shortly.
+        state.progressAt=0;state.historyAt=0;
+        preloadPages(PI?45000:30000);
+    }
+
+    function hookUserDataEvents(){const socket=window.ApiClient?.webSocket||window.ApiClient?._webSocket;if(!socket||typeof socket.addEventListener!=='function')return;if(state.playbackSocket===socket&&state.playbackHooked)return;if(state.playbackSocket&&state.playbackHandler&&typeof state.playbackSocket.removeEventListener==='function'){try{state.playbackSocket.removeEventListener('message',state.playbackHandler);}catch{}}const handler=event=>{try{const raw=event?.Data||event?.data;const data=typeof raw==='string'?JSON.parse(raw):raw;if(data?.MessageType==='LibraryChanged'){libraryChanged();}if(data?.MessageType==='UserDataChanged'){for(const ud of data.Data?.UserDataList||[]){if(ud.ItemId&&ud.Played&&ud.Likes)autoRemovePlayed(ud.ItemId);}}}catch{}};socket.addEventListener('message',handler);state.playbackSocket=socket;state.playbackHandler=handler;state.playbackHooked=true;}
     async function autoRemovePlayed(id){try{let item=state.liked.get(String(id));if(!item)item=await ApiClient.getItem(uid(),id);if(item&&EXPORT_TYPES.includes(item.Type)&&item.UserData?.Played===true)await setLiked(item,false);}catch(e){warn('Auto-remove failed',e);}}
 
     window.__JELLYMARK__={
@@ -940,7 +983,8 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
     if(!target)return;
     if(target.closest('#'+OVERLAY_ID)||target.closest('.jws3-dialog')||target.closest('#'+HOME_TAB_ID))return;
     closeOverlay(false);
-},true);document.addEventListener('viewshow',()=>{ensureHomeTab();scheduleDecorate();},true);for(let i=0;i<120&&!apiReady();i++)await new Promise(r=>setTimeout(r,250));if(!apiReady()){warn('ApiClient unavailable');return;}try{await likedItems(true);}catch(e){warn('Initial Watchlist fetch failed',e);}scheduleDecorate();hookUserDataEvents();let tick=0;setInterval(()=>{hookUserDataEvents();tick++;
+},true);document.addEventListener('viewshow',()=>{ensureHomeTab();scheduleDecorate();},true);for(let i=0;i<120&&!apiReady();i++)await new Promise(r=>setTimeout(r,250));if(!apiReady()){warn('ApiClient unavailable');return;}try{await likedItems(true);}catch(e){warn('Initial Watchlist fetch failed',e);}scheduleDecorate();hookUserDataEvents();preloadPages(PI?8000:3000);let tick=0;setInterval(()=>{hookUserDataEvents();tick++;
+if(dataStale()&&!state.preloadTimer&&!state.progressLoading&&!state.historyLoading)preloadPages(0);
 // Skip the refresh while the browser tab is hidden or a video is playing; it runs again on the next tick.
 if(!uid()||document.hidden||location.hash.startsWith('#/video'))return;
 if(PI&&tick%PI_REFRESH_EVERY!==0)return;

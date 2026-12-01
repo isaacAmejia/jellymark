@@ -1,5 +1,10 @@
 # Changelog
 
+## JellyMark UI v3.4.0 — 2026-12-01
+
+- Series Progress, Watch History and Statistics open instantly: they are calculated in the background a few seconds after Jellyfin loads and kept for 20 minutes. They recalculate after 20 minutes, after a library scan on the server, when Jellyfin is reloaded, or with the page's Refresh button. Opening a page during a background run waits for that run instead of starting another.
+- Statistics has its own Refresh button.
+
 ## JellyMark UI v3.3.0 — 2026-12-01
 
 - JellyPi mode: the same script runs lighter on JellyPi. It turns on when JellyNav is running or the device has an ARM processor, and can be forced with `localStorage.setItem('jellypi:mode', 'on' | 'off')`. Every feature stays; it drops the live glass blur and transitions, refreshes the Watchlist every 2 minutes instead of 30 seconds, and batches page updates.
