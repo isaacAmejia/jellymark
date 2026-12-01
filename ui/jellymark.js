@@ -35,7 +35,7 @@ SOFTWARE.
     if (window[MODULE]) return;
     window[MODULE] = true;
 
-    const VERSION = '3.2.3';
+    const VERSION = '3.2.4';
     const P = 'jws3';
     const OVERLAY_ID = `${P}-overlay`;
     const STYLE_ID = `${P}-style`;
@@ -765,6 +765,9 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
     function homeVisible(){return [...document.querySelectorAll('.homePage,#homePage,#indexPage')].some(visible);}
     function findTabHost(){for(const selector of ['.skinHeader .headerTabs','.headerTabs','.skinHeader .emby-tabs']){const c=[...document.querySelectorAll(selector)].filter(visible);const shell=c.find(x=>x.querySelector('.emby-tab-button'))||c[0];if(shell)return shell.querySelector('.emby-tabs-slider')||shell;}return null;}
     function syncHomeTabState(){const tab=state.tabNode||document.getElementById(HOME_TAB_ID);if(!tab)return;tab.classList.toggle('emby-tab-button-active',state.open);tab.setAttribute('aria-selected',String(state.open));}
+    // If another script keeps re-sorting the tab bar, stop reordering for a few seconds instead of fighting it.
+    const tabMoves={at:[],pausedUntil:0};
+    function canMoveTab(){const now=Date.now();if(now<tabMoves.pausedUntil)return false;tabMoves.at=tabMoves.at.filter(t=>now-t<2000);tabMoves.at.push(now);if(tabMoves.at.length>8){tabMoves.at=[];tabMoves.pausedUntil=now+5000;warn('Tab bar keeps re-sorting; pausing Watchlist placement');return false;}return true;}
     function ensureHomeTab(){
         if(!apiReady()||!uid()){
             const existing=state.tabNode||document.getElementById(HOME_TAB_ID);
@@ -781,6 +784,9 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
         let tab=state.tabNode;
         const native=[...host.querySelectorAll('.emby-tab-button')].filter(x=>x!==tab);
         const favorites=native.find(x=>x.dataset.index==='1')||native[1]||native[0];
+        // Watchlist sits right after SeerrFin's Discover tab when it is present, otherwise after Favorites.
+        const discover=native.find(x=>x.getAttribute('data-seerrfin-tab')==='discover')||native.find(x=>(x.textContent||'').replace(/\s+/g,' ').trim().toLowerCase()==='discover');
+        const anchor=discover||favorites;
 
         if(!tab){
             if(favorites){
@@ -812,10 +818,10 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
          * the current live host instead of removing/recreating it.
          */
         if(tab.parentElement!==host){
-            if(favorites)favorites.after(tab);
+            if(anchor)anchor.after(tab);
             else host.appendChild(tab);
-        }else if(favorites&&favorites.nextElementSibling!==tab){
-            favorites.after(tab);
+        }else if(anchor&&anchor.nextElementSibling!==tab&&canMoveTab()){
+            anchor.after(tab);
         }
 
         syncHomeTabState();

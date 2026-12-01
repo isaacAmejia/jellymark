@@ -1,5 +1,9 @@
 # Changelog
 
+## JellyMark UI v3.2.4 — 2026-12-01
+
+- The Watchlist tab now sits right after SeerrFin's Discover tab when Discover is present, and after Favorites otherwise.
+
 ## JellyMark UI v3.2.3 — 2026-10-16
 
 - Keep Watchlist exclusively in the top navigation; remove the duplicate Jellyfin sidebar entry, including any leftover entry from an older build.

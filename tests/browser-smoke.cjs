@@ -91,7 +91,7 @@ html,.backgroundContainer:not(.withBackdrop):not(.backgroundContainer-transparen
     await ui.locator('#jws3-home-tab').waitFor();
     await ui.locator('#jws3-home-tab').click();
     await ui.getByText('Test Movie', {exact:true}).waitFor();
-    assert.deepEqual(await ui.locator('.headerTabs>.emby-tab-button').allTextContents(), ['Home','Favorites','Watchlist','Discover']);
+    assert.deepEqual(await ui.locator('.headerTabs>.emby-tab-button').allTextContents(), ['Home','Favorites','Discover','Watchlist']);
     assert.equal(await ui.locator('#jws3-side-link').count(),0);
     assert.equal(await ui.locator('.mainDrawer-scrollContainer button').count(),0);
     assert.equal(await ui.locator('.headerTabs [data-index="1"]').isVisible(), false);
