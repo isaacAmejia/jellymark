@@ -35,7 +35,7 @@ SOFTWARE.
     if (window[MODULE]) return;
     window[MODULE] = true;
 
-    const VERSION = '3.2.5';
+    const VERSION = '3.3.0';
     const P = 'jws3';
     const OVERLAY_ID = `${P}-overlay`;
     const STYLE_ID = `${P}-style`;
@@ -84,6 +84,23 @@ SOFTWARE.
         savedTabs: [],
         openedHash: null
     };
+
+    /*
+     * JellyPi mode: the same script runs lighter on JellyPi (Raspberry Pi + remote).
+     * On when JellyNav is running or the device has an ARM processor. Force it with
+     *   localStorage.setItem('jellypi:mode', 'on')   // or 'off'; removeItem for automatic
+     * Every feature stays. It drops the live glass blur and animations, checks the
+     * Watchlist every 2 minutes instead of every 30 seconds, and batches page updates.
+     */
+    const PI_OVERRIDE = (() => { try { return localStorage.getItem('jellypi:mode'); } catch { return null; } })();
+    const hasJellyNav = () => !!window.__JELLYFIN_TV_REMOTE__ || document.documentElement.classList.contains('jellynav');
+    let PI = PI_OVERRIDE === 'on' ? true : PI_OVERRIDE === 'off' ? false
+        : hasJellyNav() || /\b(aarch64|armv\d+l?)\b/i.test(navigator.userAgent);
+    const PI_REFRESH_EVERY = 4; // JellyPi: refresh on every 4th 30-second tick (2 minutes)
+    function applyPiMode(){document.documentElement.classList.toggle(`jws3-pi`,PI);}
+    applyPiMode();
+    // JellyNav may load after JellyMark.
+    document.addEventListener('jellynav:ready',()=>{if(PI||PI_OVERRIDE==='off')return;PI=true;applyPiMode();});
 
     const log = (...a) => console.log('[JellyMark]', ...a);
     const warn = (...a) => console.warn('[JellyMark]', ...a);
@@ -385,6 +402,10 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
 .jws3-viz-track{height:.45rem;border-radius:99px;background:rgba(128,128,128,.18);overflow:hidden}.jws3-viz-fill{height:100%;border-radius:inherit;background:currentColor;opacity:.82}
 @media(max-width:650px){.jws3-head{padding-top:3rem}.jws3-head>.btnClose{top:0}.jws3-tab{font-size:.82rem!important;padding:.65rem .6rem!important}.jws3-toolbar{gap:.25rem}.jws3-toolbar .jws3-chips{flex-wrap:nowrap;gap:.15rem;min-width:0}.jws3-toolbar :where(.jws3-btn,.jws3-chip){padding:.6rem .6rem;font-size:.85rem}.jws3-toolbar>.jws3-btn{flex:0 0 2.4rem;padding:.6rem .15rem}.jws3-progress-row{grid-template-columns:4.5rem minmax(0,1fr);padding:.8rem}.jws3-stat{padding:1rem}.jws3-stat strong{font-size:1.4rem}}
 @media(prefers-reduced-motion:reduce){#${OVERLAY_ID} *{transition:none!important;scroll-behavior:auto!important}}
+/* JellyPi mode: no live blur (redrawn on every scroll) and no transitions; panels get solid backgrounds instead */
+.jws3-pi #${OVERLAY_ID},.jws3-pi #${OVERLAY_ID} *,.jws3-pi .jws3-dialog,.jws3-pi .jws3-dialog *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;transition:none!important;scroll-behavior:auto!important}
+.jws3-pi .jws3-dialog-card{background:rgba(36,36,36,.97)}
+.jws3-pi #${OVERLAY_ID} .jws3-card-remove{background:rgba(32,32,32,.92)}
 `;
         document.head.appendChild(style);
     }
@@ -871,7 +892,7 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
             try{ensureHomeTab();}catch(e){warn('Tab maintenance failed',e);}
         });
     }
-    function scheduleDecorate(){scheduleTabEnsure();clearTimeout(state.decorateTimer);state.decorateTimer=setTimeout(async()=>{try{removeLegacySideLink();ensureHomeTab();await ensureDetailButton();decorateCards();}catch(e){warn('Decoration pass failed',e);}},150);}
+    function scheduleDecorate(){scheduleTabEnsure();clearTimeout(state.decorateTimer);state.decorateTimer=setTimeout(async()=>{try{removeLegacySideLink();ensureHomeTab();await ensureDetailButton();decorateCards();}catch(e){warn('Decoration pass failed',e);}},PI?400:150);}
     function escapeHandler(e){
         if(!['Escape','BrowserBack','GoBack'].includes(e.key))return;
         const dialog=document.querySelector('.jws3-dialog');
@@ -919,7 +940,11 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
     if(!target)return;
     if(target.closest('#'+OVERLAY_ID)||target.closest('.jws3-dialog')||target.closest('#'+HOME_TAB_ID))return;
     closeOverlay(false);
-},true);document.addEventListener('viewshow',()=>{ensureHomeTab();scheduleDecorate();},true);for(let i=0;i<120&&!apiReady();i++)await new Promise(r=>setTimeout(r,250));if(!apiReady()){warn('ApiClient unavailable');return;}try{await likedItems(true);}catch(e){warn('Initial Watchlist fetch failed',e);}scheduleDecorate();hookUserDataEvents();setInterval(()=>{if(uid())likedItems(true).catch(()=>{});hookUserDataEvents();},CARD_REFRESH_MS);log(`Loaded v${VERSION}`);}
+},true);document.addEventListener('viewshow',()=>{ensureHomeTab();scheduleDecorate();},true);for(let i=0;i<120&&!apiReady();i++)await new Promise(r=>setTimeout(r,250));if(!apiReady()){warn('ApiClient unavailable');return;}try{await likedItems(true);}catch(e){warn('Initial Watchlist fetch failed',e);}scheduleDecorate();hookUserDataEvents();let tick=0;setInterval(()=>{hookUserDataEvents();tick++;
+// Skip the refresh while the browser tab is hidden or a video is playing; it runs again on the next tick.
+if(!uid()||document.hidden||location.hash.startsWith('#/video'))return;
+if(PI&&tick%PI_REFRESH_EVERY!==0)return;
+likedItems(true).catch(()=>{});},CARD_REFRESH_MS);log(`Loaded v${VERSION}`);}
     init();
 })();
 

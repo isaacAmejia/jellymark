@@ -1,5 +1,10 @@
 # Changelog
 
+## JellyMark UI v3.3.0 — 2026-12-01
+
+- JellyPi mode: the same script runs lighter on JellyPi. It turns on when JellyNav is running or the device has an ARM processor, and can be forced with `localStorage.setItem('jellypi:mode', 'on' | 'off')`. Every feature stays; it drops the live glass blur and transitions, refreshes the Watchlist every 2 minutes instead of 30 seconds, and batches page updates.
+- The background Watchlist refresh pauses while the browser tab is hidden or a video is playing.
+
 ## JellyMark UI v3.2.5 — 2026-12-01
 
 - Bookmark buttons on movies, shows and seasons no longer ask the server about each card; the Watchlist already loaded answers them. Episodes ask once and reuse the answer. On a busy Home page this removes dozens of requests every 30 seconds.
