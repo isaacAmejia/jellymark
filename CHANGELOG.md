@@ -1,5 +1,10 @@
 # Changelog
 
+## JellyMark UI v3.2.5 — 2026-12-01
+
+- Bookmark buttons on movies, shows and seasons no longer ask the server about each card; the Watchlist already loaded answers them. Episodes ask once and reuse the answer. On a busy Home page this removes dozens of requests every 30 seconds.
+- The Watchlist tab check skips its layout work when the tab bar hasn't changed.
+
 ## JellyMark UI v3.2.4 — 2026-12-01
 
 - The Watchlist tab now sits right after SeerrFin's Discover tab when Discover is present, and after Favorites otherwise.

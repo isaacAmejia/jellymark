@@ -35,7 +35,7 @@ SOFTWARE.
     if (window[MODULE]) return;
     window[MODULE] = true;
 
-    const VERSION = '3.2.4';
+    const VERSION = '3.2.5';
     const P = 'jws3';
     const OVERLAY_ID = `${P}-overlay`;
     const STYLE_ID = `${P}-style`;
@@ -823,6 +823,7 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
         }else if(anchor&&anchor.nextElementSibling!==tab&&canMoveTab()){
             anchor.after(tab);
         }
+        state.tabHost=host;state.tabHostCount=host.childElementCount;
 
         syncHomeTabState();
     }
@@ -844,9 +845,15 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
     function setToggleState(b,liked){b.dataset.active=String(liked);b.title=liked?'Remove from Watchlist':'Add to Watchlist';b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(liked));}
     async function refreshToggleButton(b){
         if(!b?.isConnected||!b.dataset.itemId)return;
+        const id=String(b.dataset.itemId),type=b.dataset.itemType;
+        // Movies, shows and seasons are on the Watchlist exactly when the loaded list has them: no request needed.
+        if(type&&type!=='Episode'){setToggleState(b,isLiked(id));return;}
+        // Episodes follow their season; ask the server once per episode, then reuse the answer.
+        const key=`episode:${id}`;
+        if(state.targetCache.has(key)){const season=state.targetCache.get(key);setToggleState(b,!!season&&isLiked(season));return;}
         try{
-            let item=state.liked.get(String(b.dataset.itemId));
-            if(!item)item=await ApiClient.getItem(uid(),b.dataset.itemId);
+            let item=state.liked.get(id);
+            if(!item)item=await ApiClient.getItem(uid(),id);
             if(!item||!b.isConnected)return;
             setToggleState(b,await canonicalLiked(item));
         }catch{}
@@ -856,6 +863,9 @@ button.${DETAIL_BUTTON}:focus,button.${CARD_BUTTON}:focus{background-color:rgba(
 
     function scheduleTabEnsure(){
         if(state.tabEnsureFrame)return;
+        // Nothing in the tab bar changed since the last check: skip the layout reads.
+        const tab=state.tabNode,host=state.tabHost;
+        if(tab?.isConnected&&host?.isConnected&&tab.parentElement===host&&host.childElementCount===state.tabHostCount)return;
         state.tabEnsureFrame=requestAnimationFrame(()=>{
             state.tabEnsureFrame=0;
             try{ensureHomeTab();}catch(e){warn('Tab maintenance failed',e);}
